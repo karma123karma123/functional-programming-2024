@@ -1,4 +1,4 @@
-<album> ::= <album-title> <artist-name> <release-year> <song-list>
+<album> ::= <album-title> <artist-name> <release-year> <album-content>
 
 <album-title> ::= <string> <EOL>
 
@@ -6,7 +6,11 @@
 
 <release-year> ::= <year> <EOL>
 
+<album-content> ::= <song-list> | <sub-album-list>
+
 <song-list> ::= <song> <EOL> <song-list> | <song> <EOL>
+
+<sub-album-list> ::= <album> <EOL> <sub-album-list> | <album> <EOL>
 
 <song> ::= <track-number> <song-title> <duration> <EOL>
 
