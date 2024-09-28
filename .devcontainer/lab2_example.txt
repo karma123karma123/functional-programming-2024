@@ -1,0 +1,113 @@
+Welcome! Press [TAB] for auto completion.
+>>> 
+create-album        list-albums         delete-album        update-album        calculate-duration  add-song            remove-song         update-song         add-sub-album       remove-sub-album    update-sub-album    list-songs          list-sub-albums     help
+>>> help
+Available Commands:
+1. create-album <title> <artist> <year>: Create a new album.
+2. list-albums: List all albums.
+3. delete-album <albumName>: Delete an album.
+4. update-album <oldTitle> <newTitle> <artist> <year>: Update album details.
+5. calculate-duration <albumName>: Calculate the total duration of an album.
+6. add-song <albumName> <trackNumber> <title> <minutes>:<seconds>: Add a song to an album.
+7. remove-song <albumName> <songTitle>: Remove a song from an album.
+8. update-song <albumName> <oldSongTitle> <trackNumber> <title> <minutes>:<seconds>: Update a song.
+9. add-sub-album <albumName> <subAlbumName>: Add sub-album to an album.
+10. remove-sub-album <albumName> <subAlbumName>: Remove sub-album from an album.
+11. update-sub-album <albumName> <subAlbumName> <newAlbumName> <newArtist> <year>: Update sub-album in album.
+12. list-songs <albumName>: List all songs in an album.
+13. list-sub-albums <albumName>: List all sub-albums in an album.
+14. help: Show this help message.
+
+>>> list-albums 
+No albums found.
+>>> create-album Pirmas Dainininkas 2024
+Album created.
+>>> add-song Pirmas 1 Daina 1:0
+Song added.
+>>> add-song Pirmas 2 DainaNr2 1:0
+Song added.
+>>> add-song Pirmas 3 DainaNr3 1:0
+Song added.
+>>> list-songs Pirmas
+1: Daina
+2: DainaNr2
+3: DainaNr3
+
+>>> calculate-duration Pirmas
+Total duration: 180 seconds
+>>> add-sub-album Pirmas Mazesnis Kazkas 2025
+Sub-album added.
+>>> add-sub-album Pirmas DarVienas Kazkas 2025
+Sub-album added.
+>>> list-sub-albums Pirmas
+DarVienas
+Mazesnis
+
+>>> add-song Mazesnis 1 Dainele 1:0
+Song added.
+>>> calculate-duration Pirmas
+Total duration: 240 seconds
+>>> calculate-duration mazesnis
+ERROR:Album not found.
+>>> calculate-duration Mazesnis
+Total duration: 60 seconds
+>>> add-s
+add-song       add-sub-album
+>>> add-sub-album Mazesnis Kitas Atlikejas 2065
+Sub-album added.
+>>> list-sub-albums Pirmas
+DarVienas
+Mazesnis
+
+>>> list-sub-albums Mazesnis
+Kitas
+
+>>> list-sub-albums Kitas
+No sub-albums found in this album.
+>>> remove-sub-album Mazesnis Kitas
+Sub-album removed.
+>>> list-sub-albums Mazesnis
+No sub-albums found in this album.
+>>> update-album Mazesnis Mazesnis Kazzzkas 2053
+Album updated.
+>>> list-sub-albums Pirmas
+DarVienas
+Mazesnis
+
+>>> update-album Mazesnis Mazzesnis Kazzzkas 2053
+Album updated.
+>>> list-sub-albums Pirmas
+DarVienas
+Mazzesnis
+
+>>> add-song Darvienas 4 daina dainuotojas 2012
+PARSE ERROR:Invalid duration format
+>>> add-song Darvienas 4 daina dainuotojas 20:12
+ERROR:Album not found.
+>>> add-song DarVienas 4 daina 20:12
+Song added.
+>>> list-songs DarVienas
+4: daina
+
+>>> update-s
+update-song       update-sub-album
+>>> update-song DarVienas daina 3 Daina 1:0
+Song updated.
+>>> list-songs DarVienas
+3: Daina
+
+>>> remove-song DarVienas Daina
+Song removed.
+>>> list-songs DarVienas
+No songs found in this album.
+
+>>> remove-sub-album Pirmas DarVienas
+Sub-album removed.
+>>> list-sub-albums Pirmas
+Mazzesnis
+
+>>> delete-album Pirmas
+Album deleted.
+>>> list-albums 
+No albums found.
+>>> 
