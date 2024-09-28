@@ -5,4 +5,4 @@ module Lib1
 -- | This function returns a list of words
 -- to be autocompleted in your program's repl.
 completions :: [String]
-completions = ["album","album-title","artist-name","release-year","album-content","song-list","sub-album-list","song","track-number","song-title","duration","year","minutes","seconds","string","integer","four-digit-number","two-digit-number","program-functions","create-my-album","add <song> to <album>", "remove <song>", "update <song>","update <album-name>","remove-my-album","calculate <duration>","exit"]
+completions = ["create-album","list-albums","delete-album","update-album","calculate-duration","add-song", "remove-song", "update-song", "add-sub-album","remove-sub-album","update-sub-album","list-songs","list-sub-albums","help"]
