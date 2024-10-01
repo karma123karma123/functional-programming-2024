@@ -103,39 +103,50 @@ parseQuery input =
        _ -> Left "Unknown command"
 
 
+or2 :: Either String a -> Either String a -> Either String a
+or2 (Right x) _ = Right x
+or2 (Left _) y  = y
 
 parseSong :: [String] -> Either String Song
 parseSong tokens =
   case tokens of
     (trackStr : titleWords) ->
-      let durationStr = last titleWords
-          title = unwords (init titleWords)
-      in case break (== ':') durationStr of
-           (minutesStr, ':' : secondsStr) ->
-             case (reads trackStr, reads minutesStr, reads secondsStr) of
-               ([(tn, "")], [(minutes, "")], [(seconds, "")]) ->
-                 Right $ Song tn title (minutes, seconds)
-               _ -> Left "Invalid song format"
-           _ -> Left "Invalid duration format"
+      let title = unwords (init titleWords)
+          lastTwoWords = take 2 $ reverse titleWords
+          titleWhenSpace = unwords ( take (length titleWords - 2) titleWords)
+      in case reads trackStr of
+          [(tn, "")] -> or2 (parseDurationWithColon (last titleWords) >>= \dur -> Right (Song tn title dur))
+                              (parseDurationWithoutColon (reverse lastTwoWords)  >>= \dur -> Right (Song tn  titleWhenSpace dur))
+          _ -> Left "Invalid track number format"
     _ -> Left "Song parsing error"
+
+parseDurationWithColon :: String -> Either String (Int, Int)
+parseDurationWithColon durationStr =
+  case break (== ':') durationStr of
+    (minutesStr, ':' : secondsStr) ->
+      case (reads minutesStr, reads secondsStr) of
+        ([(minutes, "")], [(seconds, "")]) -> Right (minutes, seconds)
+        _ -> Left "Invalid duration format"
+    _ -> Left "Colon not found in duration."
+
+parseDurationWithoutColon :: [String] -> Either String (Int, Int)
+parseDurationWithoutColon [minutesStr, secondsStr] =
+  case (reads minutesStr, reads secondsStr) of
+    ([(minutes, "")], [(seconds, "")]) -> Right (minutes, seconds)
+    _ -> Left "Invalid minutes or seconds format"
+parseDurationWithoutColon _ = Left "Invalid format for duration without colon."
 
 
 
 -- For finding and updating albums and sub-albums --------------------------------------------------------------------
 
 findAlbum :: [Album] -> String -> Maybe Album
---findAlbum albumList albumName =
---    foldr ((<|>) . findAlbumInAlbum albumName) Nothing albumList
 findAlbum albumList albumName = foldr tryFind Nothing albumList
   where
     tryFind album acc =
       maybe acc Just (findAlbumInAlbum albumName album)
 
-
 findAlbumInAlbum :: String -> Album -> Maybe Album
---findAlbumInAlbum albumName album
---    | albumTitle album == albumName = Just album
---    | otherwise = foldr ((<|>) . findAlbumInAlbum albumName) Nothing (subAlbums album)
 findAlbumInAlbum albumName album
     | albumTitle album == albumName = Just album
     | otherwise = findInSubAlbums (subAlbums album)
@@ -366,7 +377,7 @@ helpMessage = unlines
   , "5. calculate-duration <albumName>: Calculate the total duration of an album."
   , "6. add-song <albumName> <trackNumber> <title> <minutes>:<seconds>: Add a song to an album."
   , "7. remove-song <albumName> <songTitle>: Remove a song from an album."
-  , "8. update-song <albumName> <oldSongTitle> <trackNumber> <title> <minutes>:<seconds>: Update a song."
+  , "8. update-song <albumName> <oldSongTitle> <trackNumber> <title> <minutes>:<seconds>: Update a song. Or use <minutes> <seconds> with space between them."
   , "9. add-sub-album <albumName> <subAlbumName>: Add sub-album to an album."
   , "10. remove-sub-album <albumName> <subAlbumName>: Remove sub-album from an album."
   , "11. update-sub-album <albumName> <subAlbumName> <newAlbumName> <newArtist> <year>: Update sub-album in album."
