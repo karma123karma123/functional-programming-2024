@@ -41,7 +41,7 @@ lib2Tests = testGroup "Lib2 tests"[
       Left "Invalid duration format"
   , testCase "Parsing an incorrect add-song command" $
       Lib2.parseQuery "add-song \"My-Album\" a \"My-Song\" 1:25" @?= 
-      Left "Invalid song format"
+      Left "Song parsing error"
   , testCase "Parsing a valid add-song command" $
       Lib2.parseQuery "add-song \"My-Album\" 1 \"My-Song\" 3:45" @?=
       let song = Lib2.Song { Lib2.trackNumber = 1, Lib2.songTitle = "\"My-Song\"", Lib2.duration = (3, 45) }

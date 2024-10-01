@@ -117,7 +117,7 @@ parseSong tokens =
       in case reads trackStr of
           [(tn, "")] -> or2 (parseDurationWithColon (last titleWords) >>= \dur -> Right (Song tn title dur))
                               (parseDurationWithoutColon (reverse lastTwoWords)  >>= \dur -> Right (Song tn  titleWhenSpace dur))
-          _ -> Left "Invalid track number format"
+          _ -> Left "Song parsing error"
     _ -> Left "Song parsing error"
 
 parseDurationWithColon :: String -> Either String (Int, Int)
@@ -127,14 +127,14 @@ parseDurationWithColon durationStr =
       case (reads minutesStr, reads secondsStr) of
         ([(minutes, "")], [(seconds, "")]) -> Right (minutes, seconds)
         _ -> Left "Invalid duration format"
-    _ -> Left "Colon not found in duration."
+    _ -> Left "Invalid duration format"
 
 parseDurationWithoutColon :: [String] -> Either String (Int, Int)
 parseDurationWithoutColon [minutesStr, secondsStr] =
   case (reads minutesStr, reads secondsStr) of
     ([(minutes, "")], [(seconds, "")]) -> Right (minutes, seconds)
-    _ -> Left "Invalid minutes or seconds format"
-parseDurationWithoutColon _ = Left "Invalid format for duration without colon."
+    _ -> Left "Invalid duration format"
+parseDurationWithoutColon _ = Left "Invalid duration format"
 
 
 
