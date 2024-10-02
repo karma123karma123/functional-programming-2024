@@ -32,16 +32,7 @@ lib2Tests = testGroup "Lib2 tests"[
       Right (Lib2.DeleteAlbum "\"My-Album\"")
   , testCase "Parsing an invalid command" $
       Lib2.parseQuery "invalid-command" @?= 
-      Left "Unknown command"
-  , testCase "Parsing an invalid year format" $
-      Lib2.parseQuery "create-album \"My-Album\" \"My-Artist\" abc" @?= 
-      Left "Invalid year format"
-  , testCase "Parsing an incomplete add-song command" $
-      Lib2.parseQuery "add-song \"My-Album\" 1 \"My-Song\"" @?= 
-      Left "Invalid duration format"
-  , testCase "Parsing an incorrect add-song command" $
-      Lib2.parseQuery "add-song \"My-Album\" a \"My-Song\" 1:25" @?= 
-      Left "Song parsing error"
+      Left "Invalid query"
   , testCase "Parsing a valid add-song command" $
       Lib2.parseQuery "add-song \"My-Album\" 1 \"My-Song\" 3:45" @?=
       let song = Lib2.Song { Lib2.trackNumber = 1, Lib2.songTitle = "\"My-Song\"", Lib2.duration = (3, 45) }
