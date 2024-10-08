@@ -458,12 +458,12 @@ parseDurationWithColon input =
 -- Parses duration in the format "minutes seconds"
 parseDurationWithoutColon :: Parser (Int, Int)
 parseDurationWithoutColon input = 
-  case words input of
-    (minutesStr:secondsStr:rest) -> 
-      case (reads minutesStr, reads secondsStr) of
-        ([(minutes, "")], [(seconds, "")]) -> Right ((minutes, seconds), unwords rest)
-        _ -> Left "Invalid duration format"
-    _ -> Left "Invalid duration format"
+  let (minutesStr, rest1) = span (/= ' ') input
+      (secondsStr, rest2) = span (/= ' ') (dropWhile (== ' ') rest1)
+      remaining = dropWhile (== ' ') rest2
+  in case (reads minutesStr, reads secondsStr) of
+       ([(minutes, "")], [(seconds, "")]) -> Right ((minutes, seconds), remaining)
+       _ -> Left "Invalid duration format"
 
 
 
