@@ -8,7 +8,19 @@ module Lib2
     State(..),
     emptyState,
     stateTransition,
-    Song(..)
+    Song(..),
+    Album(..),
+    deleteAlbum,
+    updateAlbum,
+    addSong,
+    removeSong,
+    updateSong,
+    addSubAlbum,
+    removeSubAlbum,
+    updateSubAlbum,
+    calculateAlbumDuration,
+    findAlbum,
+    helpMessage
     ) where
 
 

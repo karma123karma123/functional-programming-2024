@@ -1,4 +1,8 @@
 resolver: lts-21.25
 system-ghc: true
+extra-deps:
+  - QuickCheck-2.14.3
+  - Cabal-3.8.1.0
+
 packages:
 - .

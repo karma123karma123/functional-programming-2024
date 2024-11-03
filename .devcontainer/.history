@@ -1,1 +1,11 @@
+END
+create-album a a 1;
+BEGIN
+:paste 
+BEGIN
+:paste 
+END
+create-album a a 1;
+BEGIN
+:paste 
 stack test

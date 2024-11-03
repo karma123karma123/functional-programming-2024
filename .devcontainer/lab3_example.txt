@@ -1,0 +1,59 @@
+root@89ea68ae7232:/workspaces/Funkcinis programavimas pratybos/fp2024/.devcontainer# stack exec fp2024-three
+Welcome! Press [TAB] for auto completion, type ':paste' for multiline input
+>>> list-albums
+No albums found.
+
+>>> :paste
+-- Entering multi-line mode. Press <Ctrl-D> to finish.
+| BEGIN
+| create-album pirmas dainininkas 2024;
+| create-album antras kazkas 2023;
+| add-song pirmas 1 daina 2:2;
+| add-song pirmas 2 dainele 3:3;
+| add-sub-album pirmas mazesnis kazkieno 2012;
+| add-song antras 34 dainaa 1:1;
+| list-albums;
+| END
+| 
+Album created.
+Album created.
+Song added.
+Song added.
+Sub-album added.
+Song added.
+antras by kazkas (2023)
+pirmas by dainininkas (2024)
+
+
+>>> list-songs mazesnis
+No songs found in this album.
+
+>>> add-song mazesnis 22 daina 2:2
+Song added.
+
+>>> list-songs mazesnis
+22: daina
+
+
+>>> save
+State saved.
+>>> 
+[12]+  Stopped                 stack exec fp2024-three
+root@89ea68ae7232:/workspaces/Funkcinis programavimas pratybos/fp2024/.devcontainer# stack exec fp2024-three
+Welcome! Press [TAB] for auto completion, type ':paste' for multiline input
+>>> list-albums
+No albums found.
+
+>>> load
+State loaded.
+>>> list-albums
+pirmas by dainininkas (2024)
+antras by kazkas (2023)
+
+
+>>> list-sub-albums mazesnis
+No sub-albums found in this album.
+
+>>> list-songs mazesnis
+22: daina
+
