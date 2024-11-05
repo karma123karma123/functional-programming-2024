@@ -7,8 +7,8 @@ module Lib3
     parseStatements,
     marshallState,
     renderStatements,
-    Statements,
-    Command,
+    Statements(..),
+    Command(..),
     renderQuery
     ) where
 
