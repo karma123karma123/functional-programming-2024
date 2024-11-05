@@ -1,16 +1,43 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 import Test.Tasty ( TestTree, defaultMain, testGroup )
 import Test.Tasty.HUnit ( testCase, (@?=), assertFailure)
-import Test.Tasty.QuickCheck (testProperty, Property)
+import Test.Tasty.QuickCheck
+import Test.QuickCheck.Monadic (monadicIO, run, assert)
 import Control.Concurrent.STM (newTVarIO, readTVarIO)
 import Control.Concurrent (newChan, forkIO)
-import Test.QuickCheck.Monadic (monadicIO, run, assert)
+import Data.Char
 
 import Lib1 qualified
 import Lib2 qualified
 import Lib3 qualified
 
 --stack test --ta "--num-threads=1"
+
+instance Arbitrary Lib3.Statements where
+    arbitrary = do
+        isBatch <- arbitrary
+        if isBatch
+            then do
+                queries <- listOf arbitraryQuery
+                return $ Lib3.Batch queries
+            else Lib3.Single <$> arbitraryQuery
+
+arbitraryQuery :: Gen Lib2.Query
+arbitraryQuery =  oneof
+        [ Lib2.CreateAlbum <$> validAlbumName <*> validArtistName <*> positiveYear
+        ]
+    where
+    validAlbumName :: Gen String
+    validAlbumName = suchThat (arbitrary `suchThat` (not . null)) (all isAlphaNum)
+    validArtistName :: Gen String
+    validArtistName = suchThat (arbitrary `suchThat` (not . null)) (all isAlphaNum)
+    positiveYear :: Gen Int
+    positiveYear = suchThat arbitrary (> 0)
+
+
+prop_renderParse :: Lib3.Statements -> Bool
+prop_renderParse statements =
+    Lib3.parseStatements (Lib3.renderStatements statements) == Right (statements, "")
 
 main :: IO ()
 main = defaultMain tests
@@ -51,7 +78,7 @@ lib2Tests = testGroup "Lib2 tests" [
 
 batchParsingTests :: TestTree
 batchParsingTests = testGroup "Batch Parsing Tests"
-  [ testCase "Successful batch parsing with valid commands" $ 
+  [ testCase "Successful batch parsing with valid commands" $
    let input = "BEGIN\nlist-albums;\nEND"
        parsed = Lib3.parseStatements input
      in case parsed of
@@ -60,10 +87,10 @@ batchParsingTests = testGroup "Batch Parsing Tests"
           let expected = "BEGIN\n" ++ case Lib2.parseQuery "list-albums" of
                                         Right query -> Lib3.renderQuery query
                                         Left err -> error ("Parse error for 'list-albums': " ++ err)
-                        ++ "\nEND\n" 
-          rendered @?= expected   
+                        ++ "\nEND\n"
+          rendered @?= expected
         Left err -> assertFailure $ "Failed to parse statements: " ++ err
-  
+
   , testCase "Failed batch parsing with invalid command" $ do
       let result = Lib3.parseStatements "BEGIN\ninvalid-command;\nEND"
       result @?= Left "Failed to parse command: invalid-command with error: Invalid query"
@@ -72,7 +99,8 @@ batchParsingTests = testGroup "Batch Parsing Tests"
 propertyTests :: TestTree
 propertyTests = testGroup "Property tests" [
     testProperty "Preserves state with save/load" testSaveLoadState,
-    testProperty "Preserves more complex state with save/load" testSaveLoadComplexState
+    testProperty "Preserves more complex state with save/load" testSaveLoadComplexState,
+    testProperty "Preserves state with generation" prop_renderParse
   ]
 
 testSaveLoadState :: Property
@@ -155,3 +183,5 @@ testSaveLoadComplexState = monadicIO $ do
     Test.QuickCheck.Monadic.assert (savedStateStr2 == loadedStateStr2)
 
     return ()
+
+
