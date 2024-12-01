@@ -1,5 +1,5 @@
 {
-	"image": "vipo/ghcup:9.4.8-4",
+	"image": "vipo/ghcup:9.4.8-5",
 	"customizations": {
 		"vscode": {
 			"extensions": [
@@ -7,5 +7,9 @@
 				"justusadam.language-haskell"
 			]
 		}
+	},
+	"containerEnv": {
+		"LC_ALL": "en_US.UTF-8",
+		"GHC_CHARENC": "GHC_NO_UNICODE"
 	}
 }

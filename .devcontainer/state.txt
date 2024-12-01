@@ -1,9 +1,8 @@
 BEGIN
-create-album trecias d 2024;
-add-song trecias 3 dainele 2:2;
-create-album antras d 2024;
-create-album pirmas d 2024;
-add-song pirmas 2 dainele 2:2;
-add-song pirmas 1 daina 2:2;
-add-sub-album pirmas mazesnis d 2024;
+create-album miau miau 123;
+add-song miau 1 miau 1:1;
+create-album MyAlbum Rock 2024;
+add-song MyAlbum 2 Song2 3:3;
+add-song MyAlbum 1 Song1 3:3;
+add-song MyAlbum 3 Song3 3:3;
 END

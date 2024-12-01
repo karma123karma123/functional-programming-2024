@@ -1,4 +1,3 @@
-{-# LANGUAGE InstanceSigs #-}
 module Lib3
     ( stateTransition,
     StorageOp (..),
@@ -9,20 +8,35 @@ module Lib3
     renderStatements,
     Statements(..),
     Command(..),
-    renderQuery
+    renderQuery,
+    executeQuery
     ) where
 
 import qualified Lib2
 import Data.List ( isPrefixOf, stripPrefix )
 import qualified Data.Char as C
 import Control.Concurrent.STM
-    ( atomically, readTVar, readTVarIO, writeTVar, TVar )
+    ( atomically,
+      readTVar,
+      readTVarIO,
+      writeTVar,
+      TVar,
+      TVar,
+      readTVar,
+      writeTVar,
+      atomically )
 import Control.Concurrent.Chan
     ( newChan, readChan, writeChan, Chan )
 import System.IO (withFile, IOMode(WriteMode),hPutStrLn,IOMode(ReadMode),hGetContents)
 import Control.Exception (catch, SomeException)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
+import Control.Monad.Trans.Except (ExceptT, throwE, runExceptT)
+import Control.Monad.State (State, get, put, evalState)
+import Control.Monad.IO.Class (liftIO)
+import Control.Concurrent (newChan, writeChan, readChan)
+import Control.Monad.Trans (lift)
+import Control.Monad.State.Lazy (runState)
 
 
 data StorageOp = Save String (Chan ()) | Load (Chan String)
@@ -48,7 +62,7 @@ storageOpLoop chan = do
             let handleError :: SomeException -> IO String
                 handleError e = do
                     putStrLn $ "Error loading file: " ++ show e
-                    return "" 
+                    return ""
             content <- catch (B.readFile "state.txt" >>= return . BC.unpack) handleError
             writeChan responseChan content
             storageOpLoop chan
@@ -63,59 +77,63 @@ data Command = StatementCommand Statements |
                deriving (Show, Eq)
 
 -- | Parses user's input.
-parseCommand :: String -> Either String (Command, String)
-parseCommand input =
+parseCommand :: String -> ExceptT String (State String) (Command, String)
+parseCommand input = do
   let trimmedInput = dropWhile C.isSpace input
-  in case () of
-  _ | "load" `isPrefixOf` trimmedInput -> Right (LoadCommand, drop (length "load") trimmedInput)
-    | "save" `isPrefixOf` trimmedInput -> Right (SaveCommand, drop (length "save") trimmedInput)
-    | otherwise ->
-             case parseStatements trimmedInput of
-               Right (query, rest) -> Right (StatementCommand query, rest)
-               Left errMsg -> Left errMsg
+  case () of
+    _ | "load" `isPrefixOf` trimmedInput -> do
+          let remaining = drop (length "load") trimmedInput
+          return (LoadCommand, remaining)
+      | "save" `isPrefixOf` trimmedInput -> do
+          let remaining = drop (length "save") trimmedInput
+          return (SaveCommand, remaining)
+      | otherwise -> do
+        (query, rest) <- parseStatements trimmedInput
+        return (StatementCommand query, rest)
 
 -- | Parses Statement.
 -- Must be used in parseCommand.
 -- Reuse Lib2 as much as you can.
 -- You can change Lib2.parseQuery signature if needed.
-parseStatements :: String -> Either String (Statements, String)
-parseStatements input =
-     if "BEGIN" `isPrefixOf` input
-    then
-       case stripPrefix "BEGIN" input of
+parseStatements :: String -> ExceptT String (State String) (Statements, String)
+parseStatements input = do
+  let trimmedInput = dropWhile (== ' ') input
+  if "BEGIN" `isPrefixOf` trimmedInput then do
+      case stripPrefix "BEGIN" trimmedInput of
         Just afterBegin -> do
-            case lines afterBegin of
-             [] -> Left "No commands found after BEGIN."
-             _ -> do
-              commands <- parseBatchCommands afterBegin
-              Right (Batch commands, "")
-        Nothing -> Left "Expected 'BEGIN' to start batch processing."
-    else
-        case Lib2.parseQuery input of
-        Right query -> Right (Single query, "")
-        Left _ -> Left "No such command."
+          if null afterBegin then
+            throwE "No commands found after BEGIN."
+          else do
+            commands <- parseBatchCommands afterBegin
+            return (Batch commands, "")
+        Nothing -> throwE "Expected 'BEGIN' to start batch processing."
+  else do
+    case runState (runExceptT (Lib2.parseQuery trimmedInput)) "" of 
+      (Right query,_) -> return (Single query, "")
+      (Left err, _) -> throwE ("No such command."++err)
 
 
-parseBatchCommands :: String -> Either String [Lib2.Query]
-parseBatchCommands input =
-    let trimmedInput = dropWhile C.isSpace input
-    in case () of
-        _ | "END" `isPrefixOf` trimmedInput -> Right []
-          | otherwise -> parseNextQuery trimmedInput
+parseBatchCommands :: String -> ExceptT String (State String) [Lib2.Query]
+parseBatchCommands input = do
+    let trimmedInput = dropWhile (== ' ') input
+    if "END" `isPrefixOf` trimmedInput then
+        return []
+    else do
+        parseNextQuery trimmedInput
 
-
-parseNextQuery :: String -> Either String [Lib2.Query]
-parseNextQuery input =
-    let (statement, rest) = span (/= ';') input
-    in case Lib2.parseQuery (dropWhile C.isSpace statement) of
-        Right query ->
+parseNextQuery :: String -> ExceptT String (State String) [Lib2.Query]
+parseNextQuery input = do
+     let (statement, rest) = span (/= ';') input
+     result <- Lib2.parseQuery (dropWhile C.isSpace statement)
+     case result of
+        query -> do
             let remainingRest = dropWhile C.isSpace (drop 1 rest)
-            in case remainingRest of
-                "" -> Right [query]
-                _ -> do
-                    remainingQueries <- parseBatchCommands remainingRest
-                    Right (query : remainingQueries)
-        Left err -> Left ("Failed to parse command: " ++ statement ++ " with error: " ++ err)
+            if null remainingRest then
+                return [query]
+            else do
+                remainingQueries <- parseBatchCommands remainingRest
+                return (query : remainingQueries)
+        _ -> throwE ("Failed to parse command: " ++ statement)
 
 
 -- | Converts program's state into Statements
@@ -217,10 +235,9 @@ stateTransition stateVar LoadCommand ioChan = do
     responseChan <- newChan
     writeChan ioChan (Load responseChan)
     content <- readChan responseChan
-    case parseStatements content of
-        Left err -> return $ Left ("Failed to load state: " ++ err)
-        Right (statements, "") -> do
-               --putStrLn $ "Parsed statements: " ++ show statements
+    case runState (runExceptT (parseStatements content)) "" of
+        (Left err, _) -> return $ Left ("Failed to load state: " ++ err)
+        (Right (statements, ""), _) -> do
                atomically $ do
                 currentState <- readTVar stateVar
                 let (_, newState) = case statements of
@@ -232,9 +249,7 @@ stateTransition stateVar LoadCommand ioChan = do
                                 Left err -> ([err], currentState)
                 writeTVar stateVar newState
                return $ Right (Just "State loaded.")
-        Right (_, leftover) -> do
-        --Right (statements, leftover) -> do
-            --putStrLn $ "Parsed statements: " ++ show statements
+        (Right (_, leftover), _) ->  do
             return $ Right ( Just ("Warning: leftover input after parsing: " ++ leftover))
         where
     processBatchQuery (msgs, state) query =
