@@ -5,7 +5,7 @@
 module Lib2
     ( Query(..),
     parseQuery,
-    State(..),
+    Lib2.State(..),
     emptyState,
     stateTransition,
     Song(..),
@@ -27,6 +27,14 @@ module Lib2
 import qualified Data.Char as C
 import qualified Data.List as L
 import Data.Ord (comparing)
+import Control.Monad.State as S (State, get, put, evalState)
+import Control.Monad.IO.Class (liftIO)
+import Control.Monad.Trans (lift)
+import Control.Monad.State.Lazy (runState)
+import Data.List (isPrefixOf)
+import Control.Monad.State (modify)
+import Control.Monad.Trans.Except (ExceptT(..),throwE, runExceptT, catchE)
+
 
 data Song = Song
   { trackNumber :: Int
@@ -46,7 +54,7 @@ data Album = Album
 data State = State { albums :: [Album] }
   deriving (Eq, Show)
 
-emptyState :: State
+emptyState :: Lib2.State
 emptyState = State { albums = [] }
 
 
@@ -67,415 +75,245 @@ data Query
   | Help
   deriving (Eq, Show)
 
+type Parser a = ExceptT String (S.State String) a
 
-type Parser a = String -> Either String (a, String)
+integerParser :: Parser Int
+integerParser = do
+  input <- lift get
+  let (digits, rest) = span C.isDigit input
+  if null digits
+    then throwE"Expected an integer but found none"
+    else do
+      lift (put rest)
+      return (read digits)
 
-
-integerParser :: Parser Integer
-integerParser [] = Left "empty input, cannot parse a number"
-integerParser str =
-    let
-        digits = L.takeWhile C.isDigit str
-        rest = drop (length digits) str
-    in
-        case digits of
-            [] -> Left "not a number"
-            _ -> Right (read digits, rest)
-
-
-whitespaceParser :: Parser String
-whitespaceParser input = 
-    let (spaces, rest) = span (== ' ') input
-    in if null spaces then Left "no spaces found" else Right (spaces, rest)
+whitespaceParser :: Parser ()
+whitespaceParser = do
+  input <- lift get
+  let (spaces, rest) = span (== ' ') input
+  if null spaces
+    then throwE"Expected whitespace"
+    else lift (put rest)
 
 wordParser :: Parser String
-wordParser input = 
-    let (word, rest) = span (/= ' ') input
-    in if null word then Left "no word found" else Right (word, rest)
+wordParser = do
+  input <- lift get
+  let (word, rest) = span (/= ' ') input
+  if null word
+    then throwE"Expected a word but found none"
+    else do
+      lift (put rest)
+      return word
       
+expect :: String -> Parser ()
+expect expected = do
+  input <- lift get
+  if expected `isPrefixOf` input
+    then lift (modify (drop (length expected)))
+    else throwE$ "Expected '" ++ expected ++ "' but found '" ++ take (length expected) input ++ "'"
 
-orElse :: Either String Query -> Either String Query -> Either String Query
-orElse (Right res) _ = Right res 
-orElse (Left _) (Right res) = Right res 
-orElse (Left _) (Left err) = Left err  
+orElse'' :: ExceptT String (S.State String) (Int, Int) -> ExceptT String (S.State String) (Int, Int) -> ExceptT String (S.State String) (Int, Int)
+orElse'' p1 p2 = ExceptT $ do
+  result <- runExceptT p1
+  case result of
+    Left _  -> runExceptT p2
+    Right x -> return (Right x)
 
-orElse' :: Parser a -> Parser a -> Parser a
-orElse' parser1 parser2 input =
-  case parser1 input of
-    Left _  -> parser2 input  
-    result  -> result  
+orElse :: Parser Query -> Parser Query -> Parser Query
+orElse first second = first `catchE` (\_ -> second)
 
-parseQuery :: String -> Either String Query
+parseQuery :: String -> Parser Query
 parseQuery input =
-  createAlbumParser input `orElse`
-  listAlbumsParser input `orElse`
-  deleteAlbumParser input `orElse`
-  updateAlbumParser input `orElse`
-  calculateDurationParser input `orElse`
-  addSongParser input `orElse`
-  removeSongParser input `orElse`
-  updateSongParser input `orElse`
-  addSubAlbumParser input `orElse`
-  removeSubAlbumParser input `orElse`
-  updateSubAlbumParser input `orElse`
-  listSongsParser input `orElse`
-  listSubAlbumsParser input `orElse`
-  helpParser input `orElse`
-  errorParser input
+  parserToEither createAlbumParser 
+  `orElse` parserToEither listAlbumsParser 
+  `orElse` parserToEither deleteAlbumParser 
+  `orElse` parserToEither updateAlbumParser 
+  `orElse` parserToEither calculateDurationParser 
+  `orElse` parserToEither addSongParser 
+  `orElse` parserToEither removeSongParser 
+  `orElse` parserToEither updateSongParser 
+  `orElse` parserToEither addSubAlbumParser 
+  `orElse` parserToEither removeSubAlbumParser 
+  `orElse` parserToEither updateSubAlbumParser 
+  `orElse` parserToEither listSongsParser 
+  `orElse` parserToEither listSubAlbumsParser 
+  `orElse` parserToEither helpParser
+  `orElse` errorParser
+  where
+    parserToEither :: Parser Query -> ExceptT String (S.State String) Query
+    parserToEither parser = do
+      case runState (runExceptT parser) input of
+        (Left err, _)  -> throwE err
+        (Right result, _) -> return result 
 
 
-createAlbumParser :: String -> Either String Query
-createAlbumParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1) 
-      | command == "create-album" ->
-        case whitespaceParser rest1 of
-          Left err -> Left err
-          Right (_, rest2) ->
-            case wordParser rest2 of
-              Left err -> Left err
-              Right (albumName, rest3) ->
-                case whitespaceParser rest3 of
-                  Left err -> Left err
-                  Right (_, rest4) ->
-                    case wordParser rest4 of
-                      Left err -> Left err
-                      Right (artist, rest5) ->
-                        case whitespaceParser rest5 of
-                          Left err -> Left err
-                          Right (_, rest6) ->
-                            case integerParser rest6 of
-                              Left _ -> Left "Invalid year format"
-                              Right (yearInteger, _) ->
-                                let year = fromIntegral yearInteger
-                                in Right (CreateAlbum albumName artist year)
-      | otherwise -> Left "Expected 'create-album'"
+createAlbumParser :: Parser Query
+createAlbumParser = do
+  expect "create-album"
+  whitespaceParser
+  albumName <- wordParser
+  whitespaceParser
+  artist <- wordParser
+  whitespaceParser
+  year <- integerParser
+  return $ CreateAlbum albumName artist year
 
-listAlbumsParser :: String -> Either String Query
-listAlbumsParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, _) 
-      | command == "list-albums" -> Right ListAlbums
-      | otherwise -> Left "Expected 'list-albums'"
+listAlbumsParser :: Parser Query
+listAlbumsParser = do
+  expect "list-albums"
+  return ListAlbums
 
-deleteAlbumParser :: String -> Either String Query
-deleteAlbumParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "delete-album" ->
-          case whitespaceParser rest1 of
-            Left err -> Left err
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left err -> Left err
-                Right (albumName, _) -> Right (DeleteAlbum albumName)
-      | otherwise -> Left "Expected 'delete-album'"
+deleteAlbumParser :: Parser Query
+deleteAlbumParser = do
+  expect "delete-album"
+  whitespaceParser
+  albumName <- wordParser
+  return $ DeleteAlbum albumName
 
-updateAlbumParser :: String -> Either String Query
-updateAlbumParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "update-album" ->
-          case whitespaceParser rest1 of
-            Left err -> Left err
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left err -> Left err
-                Right (albumName, rest3) ->
-                  case whitespaceParser rest3 of
-                    Left err -> Left err
-                    Right (_, rest4) ->
-                      case wordParser rest4 of
-                        Left err -> Left err
-                        Right (newAlbumName, rest5) ->
-                          case whitespaceParser rest5 of
-                            Left err -> Left err
-                            Right (_, rest6) ->
-                              case wordParser rest6 of
-                                Left err -> Left err
-                                Right (artist, rest7) ->
-                                  case whitespaceParser rest7 of
-                                    Left err -> Left err
-                                    Right (_, rest8) ->
-                                      case integerParser rest8 of
-                                        Left err -> Left err
-                                        Right (newYearInteger, _) ->
-                                          Right (UpdateAlbum albumName newAlbumName artist (fromIntegral newYearInteger))
-      | otherwise -> Left "Expected 'update-album'"
+updateAlbumParser :: Parser Query
+updateAlbumParser = do
+  expect "update-album"
+  whitespaceParser
+  oldAlbumName <- wordParser
+  whitespaceParser
+  newAlbumName <- wordParser
+  whitespaceParser
+  newArtist <- wordParser
+  whitespaceParser
+  newYear <- integerParser
+  return $ UpdateAlbum oldAlbumName newAlbumName newArtist newYear
 
-calculateDurationParser :: String -> Either String Query
-calculateDurationParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "calculate-duration" ->
-          case whitespaceParser rest1 of
-            Left err -> Left err
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left err -> Left err
-                Right (albumName, _) ->
-                  Right (CalculateDuration albumName)
-      | otherwise -> Left "Expected 'calculate-duration'"
+calculateDurationParser :: Parser Query
+calculateDurationParser = do
+  expect "calculate-duration"
+  whitespaceParser
+  albumName <- wordParser
+  return $ CalculateDuration albumName
 
-addSongParser :: String -> Either String Query
-addSongParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "add-song" ->
-          case whitespaceParser rest1 of
-            Left _ -> Left "Song parsing error"
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left _ -> Left "Song parsing error"
-                Right (alb, rest3) ->
-                  case whitespaceParser rest3 of
-                    Left _ -> Left "Song parsing error"
-                    Right (_, rest4) ->
-                      case integerParser rest4 of
-                        Left _ -> Left "Song parsing error"
-                        Right (tnInteger, rest5) ->
-                          let tn = fromIntegral tnInteger in
-                            case whitespaceParser rest5 of
-                              Left _ -> Left "Song parsing error"
-                              Right (_, rest6) ->
-                                case wordParser rest6 of
-                                  Left _ -> Left "Song parsing error"
-                                  Right (songT, rest7) ->
-                                    case whitespaceParser rest7 of
-                                      Left _ -> Left "Song parsing error"
-                                      Right (_, rest8) ->
-                                        case (parseDurationWithColon `orElse'` parseDurationWithoutColon) rest8 of
-                                          Left _ -> Left "Invalid duration format"
-                                          Right (dur, _) ->
-                                            Right (AddSong alb (Song tn songT dur))
-      | otherwise -> Left "Expected 'add-song'"
+addSongParser :: Parser Query
+addSongParser = do
+  expect "add-song"
+  whitespaceParser
+  albumName <- wordParser
+  whitespaceParser
+  trackNumber <- integerParser
+  whitespaceParser
+  songTitle <- wordParser
+  whitespaceParser
+  duration <- parseDurationWithColon `orElse''` parseDurationWithoutColon
+  return $ AddSong albumName (Song trackNumber songTitle duration)
 
-removeSongParser :: String -> Either String Query
-removeSongParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "remove-song" ->
-          case whitespaceParser rest1 of
-            Left _ -> Left "Song parsing error"
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left _ -> Left "Song parsing error"
-                Right (albumName, rest3) ->
-                  case whitespaceParser rest3 of
-                    Left _ -> Left "Song parsing error"
-                    Right (_, rest4) ->
-                      case wordParser rest4 of
-                        Left _ -> Left "Song parsing error"
-                        Right (songT, _) ->
-                          Right (RemoveSong albumName songT)
-      | otherwise -> Left "Expected 'remove-song'"
+removeSongParser :: Parser Query
+removeSongParser = do
+  expect "remove-song"
+  whitespaceParser
+  albumName <- wordParser
+  whitespaceParser
+  songT <- wordParser
+  return $ RemoveSong albumName songT
 
-updateSongParser :: String -> Either String Query
-updateSongParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "update-song" ->
-          case whitespaceParser rest1 of
-            Left _ -> Left "Song parsing error"
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left _ -> Left "Song parsing error"
-                Right (albumName, rest3) ->
-                  case whitespaceParser rest3 of
-                    Left _ -> Left "Song parsing error"
-                    Right (_, rest4) ->
-                      case wordParser rest4 of
-                        Left _ -> Left "Song parsing error"
-                        Right (songT, rest5) ->
-                          case whitespaceParser rest5 of
-                            Left _ -> Left "Song parsing error"
-                            Right (_, rest6) ->
-                              case integerParser rest6 of
-                                Left _ -> Left "Song parsing error"
-                                Right (tnInteger, rest7) ->
-                                  let tn = fromIntegral tnInteger
-                                  in case whitespaceParser rest7 of
-                                       Left _ -> Left "Song parsing error"
-                                       Right (_, rest8) ->
-                                         case wordParser rest8 of
-                                           Left _ -> Left "Song parsing error"
-                                           Right (newSongTitle, rest9) ->
-                                             case whitespaceParser rest9 of
-                                               Left _ -> Left "Song parsing error"
-                                               Right (_, rest10) ->
-                                                 case (parseDurationWithColon `orElse'` parseDurationWithoutColon) rest10 of
-                                                   Left _ -> Left "Invalid duration format"
-                                                   Right (dur, _) ->
-                                                     Right (UpdateSong albumName songT (Song tn newSongTitle dur))
-      | otherwise -> Left "Expected 'update-song'"
+updateSongParser :: Parser Query
+updateSongParser = do
+    expect "update-song"
+    _ <- whitespaceParser
+    albumName <- wordParser
+    _ <- whitespaceParser
+    songT <- wordParser
+    _ <- whitespaceParser
+    tnInteger <- integerParser
+    let tn = fromIntegral tnInteger
+    _ <- whitespaceParser
+    newSongTitle <- wordParser
+    _ <- whitespaceParser
+    dur <- (parseDurationWithColon `orElse''` parseDurationWithoutColon)
+    return $ UpdateSong albumName songT (Song tn newSongTitle dur)
 
-addSubAlbumParser :: String -> Either String Query
-addSubAlbumParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "add-sub-album" ->
-          case whitespaceParser rest1 of
-            Left err -> Left err
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left err -> Left err
-                Right (albumName, rest3) ->
-                  case whitespaceParser rest3 of
-                    Left err -> Left err
-                    Right (_, rest4) ->
-                      case wordParser rest4 of
-                        Left err -> Left err
-                        Right (subAlbumName, rest5) ->
-                          case whitespaceParser rest5 of
-                            Left err -> Left err
-                            Right (_, rest6) ->
-                              case wordParser rest6 of
-                                Left err -> Left err
-                                Right (artist, rest7) ->
-                                  case whitespaceParser rest7 of
-                                    Left err -> Left err
-                                    Right (_, rest8) ->
-                                      case integerParser rest8 of
-                                        Left err -> Left err
-                                        Right (yearInteger, _) ->
-                                          let year = fromIntegral yearInteger
-                                          in Right (AddSubAlbum albumName subAlbumName artist year)
-      | otherwise -> Left "Expected 'add-sub-album'"
 
-removeSubAlbumParser :: String -> Either String Query
-removeSubAlbumParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "remove-sub-album" ->
-          case whitespaceParser rest1 of
-            Left err -> Left err
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left err -> Left err
-                Right (albumName, rest3) ->
-                  case whitespaceParser rest3 of
-                    Left err -> Left err
-                    Right (_, rest4) ->
-                      case wordParser rest4 of
-                        Left err -> Left err
-                        Right (subAlbumName, _) ->
-                          Right (RemoveSubAlbum albumName subAlbumName)
-      | otherwise -> Left "Expected 'remove-sub-album'"
+addSubAlbumParser :: Parser Query
+addSubAlbumParser = do
+    expect "add-sub-album"
+    _ <- whitespaceParser
+    albumName <- wordParser
+    _ <- whitespaceParser
+    subAlbumName <- wordParser
+    _ <- whitespaceParser
+    artist <- wordParser
+    _ <- whitespaceParser
+    yearInteger <- integerParser
+    let year = fromIntegral yearInteger
+    return $ AddSubAlbum albumName subAlbumName artist year
 
-updateSubAlbumParser :: String -> Either String Query
-updateSubAlbumParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "update-sub-album" ->
-          case whitespaceParser rest1 of
-            Left err -> Left err
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left err -> Left err
-                Right (albumName, rest3) ->
-                  case whitespaceParser rest3 of
-                    Left err -> Left err
-                    Right (_, rest4) ->
-                      case wordParser rest4 of
-                        Left err -> Left err
-                        Right (subAlbumName, rest5) ->
-                          case whitespaceParser rest5 of
-                            Left err -> Left err
-                            Right (_, rest6) ->
-                              case wordParser rest6 of
-                                Left err -> Left err
-                                Right (newSubAlbumName, rest7) ->
-                                  case whitespaceParser rest7 of
-                                    Left err -> Left err
-                                    Right (_, rest8) ->
-                                      case wordParser rest8 of
-                                        Left err -> Left err
-                                        Right (artist, rest9) ->
-                                          case whitespaceParser rest9 of
-                                            Left err -> Left err
-                                            Right (_, rest10) ->
-                                              case integerParser rest10 of
-                                                Left err -> Left err
-                                                Right (newYearInteger, _) ->
-                                                  let newYear = fromIntegral newYearInteger
-                                                  in Right (UpdateSubAlbum albumName subAlbumName newSubAlbumName artist newYear)
-      | otherwise -> Left "Expected 'update-sub-album'"    
+removeSubAlbumParser :: Parser Query
+removeSubAlbumParser = do
+    expect"remove-sub-album"
+    _ <- whitespaceParser
+    albumName <- wordParser
+    _ <- whitespaceParser
+    subAlbumName <- wordParser
+    return $ RemoveSubAlbum albumName subAlbumName
 
-listSongsParser :: String -> Either String Query
-listSongsParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "list-songs" ->
-          case whitespaceParser rest1 of
-            Left err -> Left err
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left err -> Left err
-                Right (albumName, _) ->
-                  Right (ListSongs albumName)
-      | otherwise -> Left "Expected 'list-songs'"
+updateSubAlbumParser :: Parser Query
+updateSubAlbumParser = do
+   expect"update-sub-album"
+   _ <- whitespaceParser
+   albumName <- wordParser
+   _ <- whitespaceParser
+   subAlbumName <- wordParser
+   _ <- whitespaceParser
+   newSubAlbumName <- wordParser
+   _ <- whitespaceParser
+   artist <- wordParser
+   _ <- whitespaceParser
+   newYearInteger <- integerParser
+   let newYear = fromIntegral newYearInteger
+   return $ UpdateSubAlbum albumName subAlbumName newSubAlbumName artist newYear
 
-listSubAlbumsParser :: String -> Either String Query
-listSubAlbumsParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, rest1)
-      | command == "list-sub-albums" ->
-          case whitespaceParser rest1 of
-            Left err -> Left err
-            Right (_, rest2) ->
-              case wordParser rest2 of
-                Left err -> Left err
-                Right (albumName, _) ->
-                  Right (ListSubAlbums albumName)
-      | otherwise -> Left "Expected 'list-sub-albums'"
+listSongsParser :: Parser Query
+listSongsParser = do
+    expect "list-songs"
+    _ <- whitespaceParser
+    albumName <- wordParser
+    return $ ListSongs albumName
 
-helpParser :: String -> Either String Query
-helpParser input =
-  case wordParser input of
-    Left err -> Left err
-    Right (command, _) 
-      | command == "help" -> Right Help
-      | otherwise -> Left "Expected 'help'"
+listSubAlbumsParser :: Parser Query
+listSubAlbumsParser = do
+    expect "list-sub-albums"
+    _ <- whitespaceParser
+    albumName <- wordParser
+    return $ ListSubAlbums albumName
 
-errorParser :: String -> Either String Query
-errorParser _ = Left "Invalid query"
+helpParser :: Parser Query
+helpParser = do
+    expect "help"
+    return Help
 
+errorParser :: Parser Query
+errorParser = throwE "Invalid query"
 
 
 -- Parses duration in the format "minutes:seconds"
 parseDurationWithColon :: Parser (Int, Int)
-parseDurationWithColon input = 
-  case break (== ':') input of
-    (minutesStr, ':' : rest) -> 
-      case break (== ' ') rest of
-        (secondsStr, remaining) -> 
-          case (reads minutesStr, reads secondsStr) of
-            ([(minutes, "")], [(seconds, "")]) -> Right ((minutes, seconds), remaining)
-            _ -> Left "Invalid duration format"
-    _ -> Left "Invalid duration format"
+parseDurationWithColon = do
+  input <- lift S.get
+  let (minutesStr, rest1) = break (== ':') input
+      (secondsStr, rest2) = break (== ' ') (drop 1 rest1)
+  case (reads minutesStr, reads secondsStr) of
+    ([(minutes, "")], [(seconds, "")]) -> do
+      lift $ S.put (dropWhile (== ' ') rest2)
+      return (minutes, seconds)
+    _ -> throwE"Invalid duration format (expected minutes:seconds)"
 
 -- Parses duration in the format "minutes seconds"
 parseDurationWithoutColon :: Parser (Int, Int)
-parseDurationWithoutColon input = 
-  let (minutesStr, rest1) = span (/= ' ') input
-      (secondsStr, rest2) = span (/= ' ') (dropWhile (== ' ') rest1)
-      remaining = dropWhile (== ' ') rest2
-  in case (reads minutesStr, reads secondsStr) of
-       ([(minutes, "")], [(seconds, "")]) -> Right ((minutes, seconds), remaining)
-       _ -> Left "Invalid duration format"
+parseDurationWithoutColon = do
+  input <- lift S.get
+  let (minutesStr, rest1) = span C.isDigit input
+      (secondsStr, rest2) = span C.isDigit (dropWhile (== ' ') rest1)
+  case (reads minutesStr, reads secondsStr) of
+    ([(minutes, "")], [(seconds, "")]) -> do
+      lift $ S.put (dropWhile (== ' ') rest2)
+      return (minutes, seconds)
+    _ -> throwE"Invalid duration format (expected minutes seconds)"
 
 
 
@@ -499,7 +337,7 @@ findAlbumInAlbum albumName album
         Nothing         -> findInSubAlbums rest
 
 
-updateAlbum :: State -> String -> Album -> Either String State
+updateAlbum :: Lib2.State -> String -> Album -> Either String Lib2.State
 updateAlbum state albumName updatedAlbum =
   case updateAlbums of
     [] -> Left ("Album with name " ++ albumName ++ " not found.")
@@ -527,7 +365,7 @@ updateSubAlbum albumList parentTitle subAlbumTitle newSubAlbum =
 
 -- Songs --------------------------------------------------------------------------------------------------
 
-addSong :: State -> String -> Song -> Either String State
+addSong :: Lib2.State -> String -> Song -> Either String Lib2.State
 addSong state albumName newSong =
   case findAlbum (albums state) albumName of
     Just album ->
@@ -536,7 +374,7 @@ addSong state albumName newSong =
       in Right $ state { albums = updatedAlbums }
     Nothing -> Left "Album not found."
 
-removeSong :: State -> String -> String -> Either String State
+removeSong :: Lib2.State -> String -> String -> Either String Lib2.State
 removeSong st albumName songTitleToRemove =
   case findAlbum (albums st) albumName of
     Just album ->
@@ -547,7 +385,7 @@ removeSong st albumName songTitleToRemove =
     Nothing -> Left "Album not found."
 
 
-updateSong :: State -> String -> String -> Song -> Either String State
+updateSong :: Lib2.State -> String -> String -> Song -> Either String Lib2.State
 updateSong state albumName oldSongTitle newSong =
   case findAlbum (albums state) albumName of
     Just album ->
@@ -560,7 +398,7 @@ updateSong state albumName oldSongTitle newSong =
 -- -----------------------------------------------------------------------------------------------------
 
 -- Duration calculation ----------------------------------------------------------------------------------
-calculateAlbumDuration :: State -> String -> Either String Int
+calculateAlbumDuration :: Lib2.State -> String -> Either String Int
 calculateAlbumDuration st albumName =
    case findAlbum (albums st) albumName of
     Just album -> Right $ totalDuration album
@@ -577,7 +415,7 @@ songToSeconds (Song _ _ (minutes, seconds)) = minutes * 60 + seconds
 
 -- Albums ----------------------------------------------------------------------------------------------------
 
-deleteAlbum :: State -> String -> Either String State
+deleteAlbum :: Lib2.State -> String -> Either String Lib2.State
 deleteAlbum st albumName =
   let existingAlbums = albums st
   in if any (\album -> albumTitle album == albumName) existingAlbums
@@ -585,7 +423,7 @@ deleteAlbum st albumName =
           in Right $ st { albums = updatedAlbums }
      else Left "Album not found"
 
-addSubAlbum :: State -> String -> String -> String -> Int -> Either String State
+addSubAlbum :: Lib2.State -> String -> String -> String -> Int -> Either String Lib2.State
 addSubAlbum state parentTitle title artist year =
   case findAlbum (albums state) parentTitle of
     Just parentAlbum ->
@@ -595,7 +433,7 @@ addSubAlbum state parentTitle title artist year =
       in Right $ state { albums = updatedAlbums }
     Nothing -> Left "Parent album not found."
 
-removeSubAlbum :: State -> String -> String -> Either String State
+removeSubAlbum :: Lib2.State -> String -> String -> Either String Lib2.State
 removeSubAlbum st parentTitle subAlbumTitle =
   case findAlbum (albums st) parentTitle of
     Just parentAlbum ->
@@ -609,7 +447,7 @@ removeSubAlbum st parentTitle subAlbumTitle =
 
 -- For songs -------------------------------------------------------------------------------------------------------
 
-stateTransition :: State -> Query -> Either String (Maybe String, State)
+stateTransition :: Lib2.State -> Query -> Either String (Maybe String, Lib2.State)
 stateTransition state query = 
   case query of
     AddSong albumName song -> 

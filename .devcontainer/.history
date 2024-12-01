@@ -1,3 +1,15 @@
+calculate-duration pirmas
+list-albums
+load
+list-albums
+list-albums
+load
+list-albums
+q
+quit
+list-albums
+load
+list-albums
 END
 create-album a a 1;
 BEGIN
